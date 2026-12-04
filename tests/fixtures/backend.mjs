@@ -6,6 +6,8 @@ const browserOrigin = 'http://localhost:5173'
 const authState = 'fixture-google-state'
 const sessionCookie = 'fixture_auth_session=active-callback; Path=/; HttpOnly; SameSite=Lax'
 const revokedSessions = new Set()
+const connectedMailboxes = new Map()
+const mailboxConsentStates = new Map()
 const routes = new Set([
   'GET /health',
   'POST /api/proxy-check',
@@ -30,6 +32,33 @@ createServer(async (request, response) => {
     return hasSession
       ? json(response, 200, { user: { email: 'tester@example.test' } })
       : json(response, 401, { error: 'Unauthorized' })
+  }
+
+  if (route === 'GET /api/mailboxes') {
+    return hasSession
+      ? json(response, 200, { mailboxes: connectedMailboxes.get(session) ?? [] })
+      : json(response, 401, { error: 'Unauthorized' })
+  }
+
+  if (route === 'POST /api/mailboxes/connect') {
+    if (!hasSession) return json(response, 401, { error: 'Unauthorized' })
+    if (request.headers.origin !== browserOrigin) return json(response, 403, { error: 'Invalid origin' })
+    const state = crypto.randomUUID()
+    mailboxConsentStates.set(session, state)
+    const query = new URLSearchParams({ state, scope: 'openid email https://www.googleapis.com/auth/gmail.readonly', prompt: 'consent select_account' })
+    return json(response, 200, { url: `https://accounts.google.com/o/oauth2/v2/auth?${query}` })
+  }
+
+  // The proxy test's fixture-state callback falls through to the existing echo route.
+  if (route === 'GET /api/mailboxes/callback' && url.searchParams.get('state') !== 'fixture-state') {
+    if (!hasSession) return json(response, 401, { error: 'Unauthorized' })
+    if (url.searchParams.get('state') !== mailboxConsentStates.get(session)) return json(response, 400, { error: 'Invalid consent' })
+    mailboxConsentStates.delete(session)
+    const code = url.searchParams.get('code')
+    if (url.searchParams.has('error') || (code !== 'tester' && code !== 'other')) return json(response, 400, { error: 'Invalid consent' })
+    const mailboxes = connectedMailboxes.get(session) ?? []
+    connectedMailboxes.set(session, [...mailboxes.filter(({ id }) => id !== code), { id: code, email: `${code}@example.test` }])
+    return json(response, 200, { connected: true })
   }
 
   if (route === 'POST /api/auth/sign-out') {

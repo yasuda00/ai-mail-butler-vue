@@ -2,6 +2,10 @@
 
 The Vue frontend starts a Google sign-in session through the Mail Butler backend, displays the Sign-in Identity, and supports signing out. Signing in does not connect a Gmail mailbox. To exercise this flow without credentials, use the browser tests below.
 
+## Connect a Gmail mailbox
+
+After signing in, select **Connect mailbox** in **Connected Mailboxes**. In Google, choose the Gmail mailbox for your Sign-in Identity or a different mailbox and review the read-only Gmail consent. When the backend shows a JSON result, use your browser’s **Back** button to return to Mail Butler and select **Refresh mailboxes**. Repeat for each mailbox. Canceling consent does not sign you out or disconnect existing mailboxes.
+
 ## Install and run
 
 Use Node.js **24.22.1** (`.nvmrc`) and npm **11.19.1** (`package.json`). Check with `node --version` and `npm --version`; if needed, run `npm install --global npm@11.19.1` after selecting Node.

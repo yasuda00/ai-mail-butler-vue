@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
+import ConnectedMailboxes from '@/components/ConnectedMailboxes.vue'
 
 const email = ref<string | null>(null)
 const sessionCheck = ref<'pending' | 'failed' | 'complete'>('pending')
@@ -8,23 +9,35 @@ const signInStatus = ref<'idle' | 'pending' | 'failed'>('idle')
 const signOutStatus = ref<'idle' | 'pending' | 'failed'>('idle')
 const sessionCheckIntervalMs = 60_000
 let sessionCheckTimer: number | undefined
+let sessionRequest: AbortController | undefined
 
-async function restoreSession() {
-  sessionCheck.value = 'pending'
+function clearSession() {
+  sessionRequest?.abort()
+  email.value = null
+  sessionCheck.value = 'complete'
+}
+
+async function restoreSession(background = false) {
+  if (sessionRequest) return
+  const request = new AbortController()
+  sessionRequest = request
+  if (!background) sessionCheck.value = 'pending'
   try {
-    const response = await fetch('/api/me', { cache: 'no-store' })
+    const response = await fetch('/api/me', { cache: 'no-store', signal: request.signal })
     if (response.status === 401) {
-      email.value = null
-      sessionCheck.value = 'complete'
+      clearSession()
       return
     }
     if (!response.ok) throw new Error('Session check failed')
     const { user } = await response.json()
     if (typeof user?.email !== 'string' || !user.email) throw new Error('Missing identity')
+    if (request.signal.aborted) return
     email.value = user.email
     sessionCheck.value = 'complete'
   } catch {
-    sessionCheck.value = 'failed'
+    if (!request.signal.aborted) sessionCheck.value = 'failed'
+  } finally {
+    sessionRequest = undefined
   }
 }
 
@@ -54,7 +67,7 @@ async function signIn() {
 async function signOut() {
   signOutStatus.value = 'pending'
   signInStatus.value = 'idle'
-  email.value = null
+  clearSession()
   try {
     const response = await fetch('/api/auth/sign-out', { method: 'POST' })
     if (!response.ok && response.status !== 401) throw new Error('Sign-out request failed')
@@ -65,7 +78,7 @@ async function signOut() {
 }
 
 function recheckSignedInSession() {
-  if (email.value && sessionCheck.value === 'complete' && !document.hidden) void restoreSession()
+  if (email.value && sessionCheck.value === 'complete' && !document.hidden) void restoreSession(true)
 }
 
 onMounted(() => {
@@ -83,6 +96,7 @@ onMounted(() => {
   sessionCheckTimer = window.setInterval(recheckSignedInSession, sessionCheckIntervalMs)
 })
 onUnmounted(() => {
+  sessionRequest?.abort()
   window.removeEventListener('focus', recheckSignedInSession)
   window.removeEventListener('pageshow', recheckSignedInSession)
   window.clearInterval(sessionCheckTimer)
@@ -96,21 +110,24 @@ onUnmounted(() => {
       <p v-if="sessionCheck === 'pending'" role="status" class="text-muted-foreground">Checking your session…</p>
       <template v-else-if="sessionCheck === 'failed'">
         <p role="alert">We couldn’t check your session.</p>
-        <Button type="button" @click="restoreSession">Try again</Button>
+        <Button type="button" @click="restoreSession()">Try again</Button>
       </template>
       <p v-else-if="signOutStatus === 'pending'" role="status" class="text-muted-foreground">Signing out…</p>
       <template v-else-if="signOutStatus === 'failed'">
         <p role="alert">We couldn’t confirm sign-out. Try again to end your session.</p>
         <Button type="button" @click="signOut">Retry sign-out</Button>
       </template>
-      <template v-else-if="email">
-        <dl>
-          <dt class="text-sm font-medium text-muted-foreground">Sign-in Identity</dt>
-          <dd class="wrap-anywhere">{{ email }}</dd>
-        </dl>
-        <p class="text-muted-foreground">Signing in does not grant access to Gmail.</p>
-        <Button type="button" @click="signOut">Sign out</Button>
-      </template>
+      <div v-else-if="email" class="grid items-start gap-4 sm:grid-cols-2">
+        <ConnectedMailboxes :key="email" @session-expired="clearSession" />
+        <div class="space-y-4">
+          <dl>
+            <dt class="text-sm font-medium text-muted-foreground">Sign-in Identity</dt>
+            <dd class="wrap-anywhere">{{ email }}</dd>
+          </dl>
+          <p class="text-muted-foreground">Signing in does not grant access to Gmail.</p>
+          <Button type="button" @click="signOut">Sign out</Button>
+        </div>
+      </div>
       <template v-else>
         <p class="text-muted-foreground">Sign in to Mail Butler. This does not grant access to Gmail.</p>
         <p v-if="signInStatus === 'failed'" role="alert">Google sign-in did not complete. Try again.</p>

@@ -23,12 +23,14 @@ test('starts Google sign-in and restores the Sign-in Identity in the same tab', 
   await page.getByRole('button', { name: 'Sign in with Google' }).click()
   await expect(page.getByText('Sign-in Identity', { exact: true })).toBeVisible()
   await expect(page.getByText('tester@example.test', { exact: true })).toBeVisible()
+  await expect(page.getByText('No Connected Mailboxes')).toBeVisible()
   expect(context.pages()).toEqual([page])
   expect(apiRequests).toEqual([
     'GET /api/me',
     'POST /api/auth/sign-in/social',
     'GET /api/auth/callback/google',
     'GET /api/me',
+    'GET /api/mailboxes',
   ])
 })
 

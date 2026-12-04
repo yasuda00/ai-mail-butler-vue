@@ -12,6 +12,7 @@
   --color-destructive: light-dark(#b91c1c, #dc2626);
   --color-muted-foreground: var(--muted-text);
   --color-ring: var(--muted-text);
+  --color-border: light-dark(#e5e5e5, #404040);
 }
 
 :root {
