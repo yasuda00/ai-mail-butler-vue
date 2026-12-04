@@ -81,7 +81,16 @@ export async function sendGmailReply({ match, recipient, body }: ReviewedReply, 
       result.recipient !== recipient || !validId(result.messageId)) throw new Error('Invalid Gmail reply response')
 }
 
-export async function mailboxUpgradeUrl(mailboxId: string, action: 'draft' | 'reply', signal: AbortSignal) {
+export async function trashGmailMessage(match: Match, signal: AbortSignal) {
+  const result = await gmailJson(`${readPath(match.mailboxId, 'messages', match.messageId)}/trash`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', redirect: 'error', signal,
+  })
+  if (result?.operation !== 'trash' || result.mailboxId !== match.mailboxId || result.messageId !== match.messageId) {
+    throw new Error('Invalid Gmail Trash response')
+  }
+}
+
+export async function mailboxUpgradeUrl(mailboxId: string, action: 'draft' | 'reply' | 'trash', signal: AbortSignal) {
   const response = await fetch(`/api/mailboxes/${encodeURIComponent(mailboxId)}/upgrade?action=${action}`, {
     method: 'POST', cache: 'no-store', signal,
   })
@@ -133,7 +142,7 @@ export async function readThread(match: Match, email: string | undefined, signal
   const thread = result?.thread
   if (result?.mailboxId !== match.mailboxId || thread?.id !== match.threadId ||
       !Array.isArray(thread.messages) || !thread.messages.length ||
-      thread.messages.some((message: GmailMessage | null) => typeof message?.id !== 'string' || message.threadId !== match.threadId) ||
+      thread.messages.some((message: GmailMessage | null) => !validId(message?.id) || message?.threadId !== match.threadId) ||
       new Set(thread.messages.map((message: GmailMessage) => message.id)).size !== thread.messages.length) {
     throw new Error('Invalid Gmail thread response')
   }

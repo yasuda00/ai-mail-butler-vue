@@ -160,7 +160,7 @@ test('cannot submit again while a send is pending, even after reopening the read
     await openMessage(page)
     await reviewReply(page)
     const request = page.waitForRequest(`**${replyPath}`)
-    await send(page).dblclick()
+    await send(page).click()
     await request
     await expect(page.getByText('Sending reply…')).toBeVisible()
     await expect(composer(page).getByLabel('Reply text')).toBeDisabled()

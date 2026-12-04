@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import ReplyComposer from '@/components/ReplyComposer.vue'
 import { GmailRequestError, readMessage, readThread, type Match, type ReadMessage, type ReviewedReply } from '@/lib/gmail'
 import { renderMailBody } from '@/lib/mail-content'
 import { formatMailDate, reconnectInstructions } from '@/lib/mail-display'
+import type { TrashTarget } from '@/lib/message-trash'
 
-const props = defineProps<{ match: Match; mailbox: string; email?: string; sending: boolean; replyBlocked: (match: Match) => boolean }>()
-const emit = defineEmits<{ sessionExpired: []; close: []; sendReply: [ReviewedReply] }>()
+const props = defineProps<{ match: Match; mailbox: string; email?: string; sending: boolean; replyBlocked: (match: Match) => boolean; trashBlocked: (match: Match) => boolean }>()
+const emit = defineEmits<{ sessionExpired: []; close: []; sendReply: [ReviewedReply]; trashMessage: [TrashTarget] }>()
 const view = ref<'message' | 'thread'>('message')
 const messages = ref<ReadMessage[]>([])
 const pending = ref(false)
@@ -16,6 +17,29 @@ const replySource = ref<string | null>(null)
 
 function target(message: ReadMessage): Match {
   return { ...props.match, messageId: message.id }
+}
+
+const trashSource = ref<string | null>(null)
+let trashTrigger: HTMLElement | null = null
+
+async function reviewTrash(message: ReadMessage, event: MouseEvent) {
+  trashTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  trashSource.value = message.id
+  await nextTick()
+  document.getElementById('trash-heading')?.focus()
+}
+
+async function cancelTrash() {
+  trashSource.value = null
+  await nextTick()
+  trashTrigger?.focus()
+}
+
+function confirmTrash(message: ReadMessage) {
+  const match = target(message)
+  if (!props.email || trashSource.value !== message.id || props.trashBlocked(match)) return
+  trashSource.value = null
+  emit('trashMessage', { match, email: props.email, subject: message.subject })
 }
 
 let active: AbortController | undefined
@@ -29,6 +53,8 @@ async function load(kind: typeof view.value) {
   error.value = ''
   messages.value = []
   replySource.value = null
+  trashSource.value = null
+  trashTrigger = null
   try {
     const loaded = kind === 'thread' ? await readThread(props.match, props.email, request.signal) : [await readMessage(props.match, props.email, request.signal)]
     if (!request.signal.aborted) messages.value = loaded
@@ -78,6 +104,21 @@ void load('message')
           @click="replySource = message.id">Reply to this message</Button>
       </template>
       <p v-else class="text-sm text-muted-foreground">Reply unavailable: could not verify a single recipient for this message.</p>
+      <template v-if="email">
+        <Button v-show="trashSource === null" type="button" variant="outline" :disabled="trashBlocked(target(message))"
+          @click="reviewTrash(message, $event)">Move this message to Trash</Button>
+        <section v-if="trashSource === message.id" aria-labelledby="trash-heading" class="space-y-2 rounded-lg border border-border p-3">
+          <h4 id="trash-heading" tabindex="-1" class="font-semibold">Confirm move to Trash</h4>
+          <p><strong>Connected Mailbox:</strong> {{ email }}</p>
+          <p><strong>Source message:</strong> {{ message.subject }} · {{ message.sender }}<template v-if="message.date"> · {{ formatMailDate(message.date) }}</template></p>
+          <p><strong>Message ID:</strong> {{ message.id }}</p>
+          <p class="text-sm text-muted-foreground">Only this message will move to Gmail Trash, not the entire thread.</p>
+          <div class="flex flex-wrap gap-2">
+            <Button type="button" :disabled="trashBlocked(target(message))" @click="confirmTrash(message)">Move to Trash</Button>
+            <Button type="button" variant="outline" @click="cancelTrash">Cancel</Button>
+          </div>
+        </section>
+      </template>
     </article>
   </section>
 </template>

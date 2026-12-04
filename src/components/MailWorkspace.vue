@@ -7,6 +7,7 @@ import MailSearch from '@/components/MailSearch.vue'
 import MailReader from '@/components/MailReader.vue'
 import { GmailRequestError, mailboxUpgradeUrl, sendGmailReply, type ConnectedMailbox, type Match, type ReviewedReply } from '@/lib/gmail'
 import { mailboxEmail, mailboxName, reconnectInstructions } from '@/lib/mail-display'
+import { useMessageTrash } from '@/lib/message-trash'
 
 const emit = defineEmits<{ sessionExpired: [] }>()
 const scope = ref<string | null>(null)
@@ -18,6 +19,14 @@ const closeDrawerButton = ref<InstanceType<typeof Button> | null>(null)
 const drawerTrigger = ref<InstanceType<typeof Button> | null>(null)
 let resultTrigger: HTMLElement | null = null
 const lifetime = new AbortController()
+const {
+  pending: trashPending, notice: trashNotice, permission: trashPermission, openingConsent: openingTrashConsent,
+  navigating: navigatingToTrashConsent, isBlocked: trashBlocked, move: moveToTrash, upgrade: upgradeTrash,
+  resetConsent: resetTrashConsent, updateMailboxes: updateTrashMailboxes,
+} = useMessageTrash(lifetime.signal,
+  ({ match, email }) => selection.value?.mailboxId === match.mailboxId && selection.value.threadId === match.threadId &&
+    mailboxEmail(mailboxes.value, match.mailboxId) === email,
+  () => emit('sessionExpired'))
 const sending = ref(false)
 let sendingMailbox: string | null = null
 const openingReplyConsent = ref(false)
@@ -153,6 +162,7 @@ watch(scope, () => {
 
 function updateMailboxes(updated: ConnectedMailbox[]) {
   mailboxes.value = updated
+  updateTrashMailboxes(updated)
   if (replyNotice.value?.mailboxId && !updated.some(({ id }) => id === replyNotice.value?.mailboxId)) replyNotice.value = null
   if (sendingMailbox && !updated.some(({ id }) => id === sendingMailbox)) {
     sendingMailbox = null
@@ -171,6 +181,15 @@ function updateMailboxes(updated: ConnectedMailbox[]) {
     <Button ref="drawerTrigger" type="button" class="md:hidden" aria-controls="mailbox-drawer" :aria-expanded="drawerOpen" @click="showDrawer">Mailboxes</Button>
     <Button v-if="!composing && mailboxes?.length" type="button" @click="composing = true">New draft</Button>
     <DraftComposer v-if="composing" :mailboxes="mailboxes" @close="composing = false" @session-expired="emit('sessionExpired')" />
+    <p v-if="trashPending" role="status">Moving message to Trash…</p>
+    <p v-if="trashNotice" :role="trashNotice.error ? 'alert' : 'status'" class="wrap-anywhere">{{ trashNotice.text }}</p>
+    <div v-if="trashPermission" class="space-y-2 rounded-lg border border-border p-3 text-sm wrap-anywhere">
+      <p id="trash-consent-info" role="status">Moving a message to Trash in {{ trashPermission.email }} needs additional Google permission. After the consent result, use your browser’s Back button and refresh mailboxes. Consent does not move any messages. Open the message and confirm again to move it to Trash.</p>
+      <Button type="button" variant="outline" class="h-auto min-h-9 whitespace-normal" :disabled="openingTrashConsent" aria-describedby="trash-consent-info" @click="upgradeTrash">
+        {{ openingTrashConsent ? 'Opening Google…' : `Grant Trash permission for ${trashPermission.email}` }}
+      </Button>
+      <Button v-if="navigatingToTrashConsent" type="button" variant="outline" class="h-auto min-h-9 whitespace-normal" @click="resetTrashConsent">Stay here if Google did not open</Button>
+    </div>
     <p v-if="sending" role="status">Sending reply…</p>
     <p v-if="replyNotice" :role="replyNotice.error ? 'alert' : 'status'" class="wrap-anywhere">{{ replyNotice.text }}</p>
     <div v-if="replyPermission" class="space-y-2 rounded-lg border border-border p-3 text-sm wrap-anywhere">
@@ -190,6 +209,7 @@ function updateMailboxes(updated: ConnectedMailbox[]) {
       <MailReader v-if="selection" :key="JSON.stringify([selection.mailboxId, selection.messageId, selection.threadId, mailboxEmail(mailboxes, selection.mailboxId)])" :match="selection"
         :mailbox="mailboxName(mailboxes, selection.mailboxId)" :email="mailboxEmail(mailboxes, selection.mailboxId)"
         :sending="sending" :reply-blocked="replyBlocked" @send-reply="sendReply"
+        :trash-blocked="trashBlocked" @trash-message="moveToTrash"
         @close="backToResults" @session-expired="emit('sessionExpired')" />
       <section v-else aria-labelledby="reader-heading" class="hidden space-y-2 rounded-lg border border-border p-4 md:block">
         <h2 id="reader-heading" class="text-lg font-semibold">Reader</h2>
