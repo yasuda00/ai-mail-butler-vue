@@ -29,3 +29,14 @@
     --muted-text: #a3a3a3;
   }
 }
+
+.mail-body :is(p, blockquote, pre, ul, ol, table, h1, h2, h3, h4, h5, h6) {
+  margin-block: 0.5em;
+}
+
+.mail-body :is(ul, ol) { padding-inline-start: 1.5em; }
+.mail-body ul { list-style: disc; }
+.mail-body ol { list-style: decimal; }
+.mail-body :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; }
+.mail-body blockquote { border-inline-start: 2px solid var(--color-border); padding-inline-start: 0.75em; }
+.mail-body :is(th, td) { border: 1px solid var(--color-border); padding: 0.25em 0.5em; }

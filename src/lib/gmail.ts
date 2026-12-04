@@ -1,7 +1,10 @@
+import { mailBody, mailHeader, type MailPart } from '@/lib/mail-payload'
+
 export type ConnectedMailbox = { id: string; email: string }
 export type SearchFilters = Partial<Record<'subject' | 'sender' | 'keyword' | 'after' | 'before', string>>
 export type Match = { mailboxId: string; messageId: string; threadId: string }
 export type DisplayHeaders = { subject: string; sender: string; date: string | null }
+export type ReadMessage = DisplayHeaders & { id: string; body: ReturnType<typeof mailBody> }
 export type CoverageStatus = 'complete' | 'no-match' | 'capped' | 'failed' | 'reconnect'
 export type SearchResult = {
   status: Exclude<CoverageStatus, 'reconnect'> | 'partial'
@@ -42,18 +45,45 @@ export async function searchGmail(filters: SearchFilters, scope: string | null, 
 }
 
 export async function readDisplayHeaders(match: Match, signal: AbortSignal): Promise<DisplayHeaders> {
-  const result = await gmailJson(`/mailboxes/${encodeURIComponent(match.mailboxId)}/messages/${encodeURIComponent(match.messageId)}`, { signal })
+  return displayHeaders(await fetchMessage(match, signal))
+}
+
+type GmailMessage = { id: string; threadId?: string; internalDate?: string; payload?: MailPart }
+
+function readPath(mailboxId: string, kind: 'messages' | 'threads', id: string) {
+  return `/mailboxes/${encodeURIComponent(mailboxId)}/${kind}/${encodeURIComponent(id)}`
+}
+
+async function fetchMessage(match: Match, signal: AbortSignal): Promise<GmailMessage> {
+  const result = await gmailJson(readPath(match.mailboxId, 'messages', match.messageId), { signal })
   const message = result?.message
   if (result?.mailboxId !== match.mailboxId || message?.id !== match.messageId) throw new Error('Invalid Gmail message response')
-  const headers: unknown[] = Array.isArray(message.payload?.headers) ? message.payload.headers : []
-  function header(name: string) {
-    for (const item of headers) {
-      const entry = item as { name?: unknown; value?: unknown } | null
-      if (typeof entry?.name === 'string' && entry.name.toLowerCase() === name && typeof entry.value === 'string') {
-        return entry.value.trim()
-      }
-    }
+  return message
+}
+
+function readerMessage(message: GmailMessage): ReadMessage {
+  return { id: message.id, ...displayHeaders(message), body: mailBody(message.payload) }
+}
+
+export async function readMessage(match: Match, signal: AbortSignal): Promise<ReadMessage> {
+  const message = await fetchMessage(match, signal)
+  if (message.threadId !== match.threadId) throw new Error('Invalid Gmail message thread')
+  return readerMessage(message)
+}
+
+export async function readThread(match: Match, signal: AbortSignal): Promise<ReadMessage[]> {
+  const result = await gmailJson(readPath(match.mailboxId, 'threads', match.threadId), { signal })
+  const thread = result?.thread
+  if (result?.mailboxId !== match.mailboxId || thread?.id !== match.threadId ||
+      !Array.isArray(thread.messages) || !thread.messages.length ||
+      thread.messages.some((message: GmailMessage | null) => typeof message?.id !== 'string' || message.threadId !== match.threadId)) {
+    throw new Error('Invalid Gmail thread response')
   }
+  return thread.messages.map(readerMessage)
+}
+
+function displayHeaders(message: GmailMessage): DisplayHeaders {
+  const header = (name: string) => mailHeader(message.payload?.headers, name)
   const timestamp = typeof message.internalDate === 'string' && /^\d+$/.test(message.internalDate)
     ? Number(message.internalDate) : Date.parse(header('date') ?? '')
   const date = new Date(timestamp)

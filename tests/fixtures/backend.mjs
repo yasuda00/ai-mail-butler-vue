@@ -40,6 +40,17 @@ createServer(async (request, response) => {
       : json(response, 401, { error: 'Unauthorized' })
   }
 
+  if (route === 'GET /api/gmail/mailboxes/b/threads/conversation') {
+    if (!hasSession) return json(response, 401, { error: 'Unauthorized' })
+    const first = { id: 'same', threadId: 'conversation', payload: {
+      mimeType: 'text/plain', body: { data: Buffer.from('Partial thread body').toString('base64url') },
+    } }
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    response.write(`{"mailboxId":"b","thread":{"id":"conversation","messages":[${JSON.stringify(first)}`)
+    setTimeout(() => response.end(), 50)
+    return
+  }
+
   if (route === 'POST /api/mailboxes/connect') {
     if (!hasSession) return json(response, 401, { error: 'Unauthorized' })
     if (request.headers.origin !== browserOrigin) return json(response, 403, { error: 'Invalid origin' })

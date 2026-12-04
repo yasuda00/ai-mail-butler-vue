@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
-import ConnectedMailboxes from '@/components/ConnectedMailboxes.vue'
-import MailSearch from '@/components/MailSearch.vue'
-import type { ConnectedMailbox } from '@/lib/gmail'
+import MailWorkspace from '@/components/MailWorkspace.vue'
 
 const email = ref<string | null>(null)
-const mailboxScope = ref<string | null>(null)
-const mailboxes = ref<ConnectedMailbox[] | null>(null)
+
 const sessionCheck = ref<'pending' | 'failed' | 'complete'>('pending')
 const signInStatus = ref<'idle' | 'pending' | 'failed'>('idle')
 const signOutStatus = ref<'idle' | 'pending' | 'failed'>('idle')
@@ -18,8 +15,6 @@ let sessionRequest: AbortController | undefined
 function clearSession() {
   sessionRequest?.abort()
   email.value = null
-  mailboxScope.value = null
-  mailboxes.value = null
   sessionCheck.value = 'complete'
 }
 
@@ -110,8 +105,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="grid min-h-dvh place-items-center bg-background px-6 py-12 text-foreground">
-    <section class="w-full space-y-4" :class="email ? 'max-w-5xl' : 'max-w-lg'" aria-labelledby="app-title">
+  <main class="grid min-h-dvh bg-background px-4 py-8 text-foreground sm:px-6" :class="email ? 'justify-items-center items-start' : 'place-items-center'">
+    <section class="w-full space-y-4" :class="email ? 'max-w-7xl' : 'max-w-lg'" aria-labelledby="app-title">
       <h1 id="app-title" class="text-4xl font-semibold tracking-tight">Mail Butler</h1>
       <p v-if="sessionCheck === 'pending'" role="status" class="text-muted-foreground">Checking your session…</p>
       <template v-else-if="sessionCheck === 'failed'">
@@ -132,10 +127,7 @@ onUnmounted(() => {
           <p class="text-muted-foreground">Signing in does not grant access to Gmail.</p>
           <Button type="button" @click="signOut">Sign out</Button>
         </div>
-        <div class="grid items-start gap-4 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
-          <ConnectedMailboxes v-model:scope="mailboxScope" @refreshed="mailboxes = $event" @session-expired="clearSession" />
-          <MailSearch :scope="mailboxScope" :mailboxes="mailboxes" @session-expired="clearSession" />
-        </div>
+        <MailWorkspace @session-expired="clearSession" />
       </div>
       <template v-else>
         <p class="text-muted-foreground">Sign in to Mail Butler. This does not grant access to Gmail.</p>

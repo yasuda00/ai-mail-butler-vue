@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive, ref, watch } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
+import { formatMailDate, mailboxEmail, mailboxName, reconnectInstructions } from '@/lib/mail-display'
 import { GmailRequestError, readDisplayHeaders, searchGmail, type ConnectedMailbox, type DisplayHeaders, type Match, type SearchFilters, type SearchResult } from '@/lib/gmail'
 
 const props = defineProps<{ scope: string | null; mailboxes: ConnectedMailbox[] | null }>()
-const emit = defineEmits<{ sessionExpired: [] }>()
+const emit = defineEmits<{ sessionExpired: []; openMessage: [Match]; searchStarted: [] }>()
 const fields = reactive({ subject: '', sender: '', keyword: '', after: '', before: '' })
 const error = ref('')
 const pending = ref(false)
@@ -13,7 +14,7 @@ type SearchRow = Match & ({ headers: DisplayHeaders } | { headers: null; reconne
 const rows = ref<SearchRow[]>([])
 const loadingHeaders = ref(false)
 const headerBatchSize = 10
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
 let active: AbortController | undefined
 
 function reset() {
@@ -29,19 +30,8 @@ function reset() {
 watch(() => props.scope, reset, { flush: 'sync' })
 onBeforeUnmount(reset)
 
-function mailboxEmail(id: string) {
-  return props.mailboxes?.find((mailbox) => mailbox.id === id)?.email
-}
-
-function mailboxName(id: string) {
-  return mailboxEmail(id) ?? `Mailbox ${id}`
-}
-
-function reconnectInstructions(id: string) {
-  const email = mailboxEmail(id)
-  if (!email) return 'Reconnect required. Select Refresh mailboxes to look up this mailbox before reconnecting.'
-  return `Reconnect: select Connect mailbox and choose ${email} in Google. Use your browser’s Back button to return, select Refresh mailboxes, then rerun Search to verify recovery.`
-}
+const nameFor = (id: string) => mailboxName(props.mailboxes, id)
+const reconnectFor = (id: string) => reconnectInstructions(mailboxEmail(props.mailboxes, id))
 
 async function showMore() {
   const request = active
@@ -65,6 +55,7 @@ async function showMore() {
 
 async function search() {
   if (!props.mailboxes) return
+  emit('searchStarted')
   reset()
   const filters: SearchFilters = Object.fromEntries(Object.entries(fields)
     .map(([name, value]) => [name, value.trim()]).filter(([, value]) => value))
@@ -131,12 +122,12 @@ async function search() {
       <h3 class="font-medium">Search coverage</h3>
       <ul v-if="result.mailboxes.length" aria-label="Search coverage" class="space-y-1 text-sm wrap-anywhere">
         <li v-for="box in result.mailboxes" :key="box.mailboxId">
-          <strong>{{ mailboxName(box.mailboxId) }}:</strong>
+          <strong>{{ nameFor(box.mailboxId) }}:</strong>
           <span v-if="box.status === 'complete'"> Searched</span>
           <span v-else-if="box.status === 'no-match'"> Searched, no results</span>
           <span v-else-if="box.status === 'capped'"> Result limit reached; more matches may exist.</span>
           <span v-else-if="box.status === 'failed'"> Search failed.</span>
-          <span v-else-if="box.status === 'reconnect'"> {{ reconnectInstructions(box.mailboxId) }}</span>
+          <span v-else-if="box.status === 'reconnect'"> {{ reconnectFor(box.mailboxId) }}</span>
         </li>
       </ul>
       <p v-if="result.mailboxLimitReached">Mailbox limit reached; some mailboxes were not searched.</p>
@@ -147,14 +138,15 @@ async function search() {
     </div>
     <ul v-if="rows.length" aria-label="Search matches" class="space-y-2">
       <li v-for="row in rows" :key="JSON.stringify([row.mailboxId, row.messageId])" class="space-y-1 rounded-md border border-border p-3 wrap-anywhere">
-        <p class="text-sm text-muted-foreground">{{ mailboxName(row.mailboxId) }}</p>
+        <p class="text-sm text-muted-foreground">{{ nameFor(row.mailboxId) }}</p>
         <template v-if="row.headers">
           <p class="font-medium">{{ row.headers.subject }}</p>
           <p class="text-sm">{{ row.headers.sender }}</p>
-          <time v-if="row.headers.date" :datetime="row.headers.date" class="text-sm">{{ dateFormat.format(new Date(row.headers.date)) }}</time>
+          <time v-if="row.headers.date" :datetime="row.headers.date" class="text-sm">{{ formatMailDate(row.headers.date) }}</time>
           <p v-else class="text-sm">Unknown date</p>
         </template>
-        <p v-else>Could not load message headers.{{ row.reconnect ? ` ${reconnectInstructions(row.mailboxId)}` : '' }}</p>
+        <p v-else>Could not load message headers.{{ row.reconnect ? ` ${reconnectFor(row.mailboxId)}` : '' }}</p>
+        <Button type="button" :aria-label="row.headers ? `Open message: ${row.headers.subject} in ${nameFor(row.mailboxId)}` : `Open message in ${nameFor(row.mailboxId)}`" @click="emit('openMessage', row)">Open message</Button>
       </li>
     </ul>
     <p v-if="loadingHeaders" role="status">Loading message headers…</p>
