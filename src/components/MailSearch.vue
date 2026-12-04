@@ -28,6 +28,30 @@ function reset() {
 }
 
 watch(() => props.scope, reset, { flush: 'sync' })
+watch(() => props.mailboxes, (current, previous) => {
+  if (props.scope !== null || !previous || !current) return
+  const remainingIds = new Set(current.map(({ id }) => id))
+  const removedIds = new Set(previous.map(({ id }) => id).filter((id) => !remainingIds.has(id)))
+  if (!removedIds.size) return
+
+  if (!result.value) {
+    // A pending All mailboxes search can still return data for a removed mailbox.
+    reset()
+    return
+  }
+  const keep = ({ mailboxId }: { mailboxId: string }) => !removedIds.has(mailboxId)
+  const { matches, mailboxes, mailboxLimitReached } = result.value
+  const remainingMatches = matches.filter(keep)
+  const coverage = mailboxes.filter(keep)
+  result.value = {
+    ...result.value,
+    matches: remainingMatches,
+    mailboxes: coverage,
+    status: !remainingMatches.length && !mailboxLimitReached && coverage.every(({ status }) => status === 'no-match')
+      ? 'no-match' : result.value.status,
+  }
+  rows.value = rows.value.filter(keep)
+}, { flush: 'sync' })
 onBeforeUnmount(reset)
 
 const nameFor = (id: string) => mailboxName(props.mailboxes, id)
@@ -48,8 +72,10 @@ async function showMore() {
       return { ...match, headers: null, reconnect: failure instanceof GmailRequestError && failure.reconnect }
     }
   }))
-  if (active !== request) return
-  rows.value.push(...loaded)
+  if (active !== request || !result.value) return
+  // Disconnect can prune the result while this batch is loading.
+  const remaining = new Set(result.value.matches)
+  rows.value.push(...loaded.filter((_, index) => remaining.has(batch[index]!)))
   loadingHeaders.value = false
 }
 

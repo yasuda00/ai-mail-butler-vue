@@ -53,9 +53,9 @@ watch(scope, () => {
   void closeDrawer()
 }, { flush: 'sync' })
 
-function refreshMailboxes(refreshed: ConnectedMailbox[]) {
-  mailboxes.value = refreshed
-  if (selection.value && !refreshed.some((mailbox) => mailbox.id === selection.value?.mailboxId)) clearReader()
+function updateMailboxes(updated: ConnectedMailbox[]) {
+  mailboxes.value = updated
+  if (selection.value && !updated.some((mailbox) => mailbox.id === selection.value?.mailboxId)) clearReader()
 }
 </script>
 
@@ -66,7 +66,7 @@ function refreshMailboxes(refreshed: ConnectedMailbox[]) {
       <div v-if="drawerOpen" class="fixed inset-0 z-10 bg-black/50 md:hidden" aria-hidden="true" @click="closeDrawer" />
       <div id="mailbox-drawer" :class="drawerOpen ? 'fixed inset-y-0 left-0 z-20 w-[min(20rem,90vw)] overflow-y-auto bg-background p-3 md:static md:w-auto md:p-0' : 'hidden md:block'">
         <Button ref="closeDrawerButton" type="button" class="mb-3 md:hidden" @click="closeDrawer">Close mailboxes</Button>
-        <ConnectedMailboxes v-model:scope="scope" @refreshed="refreshMailboxes" @session-expired="emit('sessionExpired')" />
+        <ConnectedMailboxes v-model:scope="scope" @mailboxes-changed="updateMailboxes" @session-expired="emit('sessionExpired')" />
       </div>
       <MailSearch :class="selection ? 'hidden md:block' : ''" :scope="scope" :mailboxes="mailboxes" @open-message="openMessage" @search-started="clearReader" @session-expired="emit('sessionExpired')" />
       <MailReader v-if="selection" :key="JSON.stringify([selection.mailboxId, selection.messageId, selection.threadId])" :match="selection"
