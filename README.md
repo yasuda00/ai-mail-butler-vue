@@ -1,6 +1,6 @@
 # Mail Butler Vue
 
-A minimal Vue and shadcn-vue starter screen. It runs without a backend or credentials; sign-in and mailbox features are not implemented in this scaffold.
+The Vue frontend starts a Google sign-in session through the Mail Butler backend, displays the Sign-in Identity, and supports signing out. Signing in does not connect a Gmail mailbox. To exercise this flow without credentials, use the browser tests below.
 
 ## Install and run
 
@@ -21,7 +21,7 @@ npx playwright install chromium
 npm test
 ```
 
-On Linux, use `npx playwright install --with-deps chromium` if system browser dependencies are missing. Stop any existing frontend or backend on ports **5173** and **3000** before running the suite. Playwright starts and stops Vite and a controlled local HTTP backend. The tests render the starter screen, check that relative API and health requests reach the fixture, and exercise callback paths and synthetic cookies. A pass does **not** verify live Google OAuth or Gmail access. The suite uses no live credentials, provider calls, or mail.
+On Linux, use `npx playwright install --with-deps chromium` if system browser dependencies are missing. Stop any existing frontend or backend on ports **5173** and **3000** before running the suite. Playwright starts and stops Vite and a controlled local HTTP backend. The tests exercise Google sign-in with a simulated provider redirect, session restoration, sign-out, expiry, and system light/dark styling. They also check that relative API and health requests, callback navigations, and synthetic cookies pass through the proxy. A pass does **not** verify live Google OAuth or Gmail access. The suite uses no live credentials, provider calls, or mail.
 
 ## Local backend and Google callback settings
 
