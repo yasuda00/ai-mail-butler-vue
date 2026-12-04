@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
-import { draftConsentUrl, GmailRequestError, saveGmailDraft, type ConnectedMailbox, type DraftFields } from '@/lib/gmail'
+import { GmailRequestError, mailboxUpgradeUrl, saveGmailDraft, type ConnectedMailbox, type DraftFields } from '@/lib/gmail'
 import { reconnectInstructions } from '@/lib/mail-display'
 
 const props = defineProps<{ mailboxes: ConnectedMailbox[] | null }>()
@@ -74,7 +74,7 @@ async function upgrade() {
   openingConsent.value = true
   error.value = ''
   try {
-    const url = await draftConsentUrl(target.id, lifetime.signal)
+    const url = await mailboxUpgradeUrl(target.id, 'draft', lifetime.signal)
     if (!lifetime.signal.aborted && mailbox.value?.id === target.id) {
       window.location.assign(url)
       return
