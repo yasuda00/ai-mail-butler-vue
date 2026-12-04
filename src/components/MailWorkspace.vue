@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import ConnectedMailboxes from '@/components/ConnectedMailboxes.vue'
+import DraftComposer from '@/components/DraftComposer.vue'
 import MailSearch from '@/components/MailSearch.vue'
 import MailReader from '@/components/MailReader.vue'
 import type { ConnectedMailbox, Match } from '@/lib/gmail'
@@ -11,6 +12,7 @@ const emit = defineEmits<{ sessionExpired: [] }>()
 const scope = ref<string | null>(null)
 const mailboxes = ref<ConnectedMailbox[] | null>(null)
 const selection = ref<Match | null>(null)
+const composing = ref(false)
 const drawerOpen = ref(false)
 const closeDrawerButton = ref<InstanceType<typeof Button> | null>(null)
 const drawerTrigger = ref<InstanceType<typeof Button> | null>(null)
@@ -62,6 +64,8 @@ function updateMailboxes(updated: ConnectedMailbox[]) {
 <template>
   <div class="space-y-3" @keydown.esc="closeDrawer">
     <Button ref="drawerTrigger" type="button" class="md:hidden" aria-controls="mailbox-drawer" :aria-expanded="drawerOpen" @click="showDrawer">Mailboxes</Button>
+    <Button v-if="!composing && mailboxes?.length" type="button" @click="composing = true">New draft</Button>
+    <DraftComposer v-if="composing" :mailboxes="mailboxes" @close="composing = false" @session-expired="emit('sessionExpired')" />
     <div class="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,2fr)]">
       <div v-if="drawerOpen" class="fixed inset-0 z-10 bg-black/50 md:hidden" aria-hidden="true" @click="closeDrawer" />
       <div id="mailbox-drawer" :class="drawerOpen ? 'fixed inset-y-0 left-0 z-20 w-[min(20rem,90vw)] overflow-y-auto bg-background p-3 md:static md:w-auto md:p-0' : 'hidden md:block'">

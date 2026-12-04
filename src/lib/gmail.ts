@@ -1,6 +1,7 @@
 import { mailBody, mailHeader, type MailPart } from '@/lib/mail-payload'
 
 export type ConnectedMailbox = { id: string; email: string }
+export type DraftFields = { to: string; subject: string; body: string }
 export type SearchFilters = Partial<Record<'subject' | 'sender' | 'keyword' | 'after' | 'before', string>>
 export type Match = { mailboxId: string; messageId: string; threadId: string }
 export type DisplayHeaders = { subject: string; sender: string; date: string | null }
@@ -14,8 +15,16 @@ export type SearchResult = {
 }
 
 export class GmailRequestError extends Error {
-  constructor(readonly status: number, readonly reconnect: boolean) {
+  constructor(readonly status: number, private readonly reason: unknown) {
     super('Gmail request failed')
+  }
+
+  get reconnect() {
+    return this.status === 401 && this.reason === 'Mailbox requires reconnection'
+  }
+
+  get permissionRequired() {
+    return this.status === 403 && this.reason === 'Mailbox permission required'
   }
 
   get sessionExpired() {
@@ -26,8 +35,8 @@ export class GmailRequestError extends Error {
 async function gmailJson(path: string, init: RequestInit) {
   const response = await fetch(`/api/gmail${path}`, { ...init, cache: 'no-store' })
   if (!response.ok) {
-    const body = response.status === 401 ? await response.json().catch(() => null) : null
-    throw new GmailRequestError(response.status, body?.error === 'Mailbox requires reconnection')
+    const body = [401, 403].includes(response.status) ? await response.json().catch(() => null) : null
+    throw new GmailRequestError(response.status, body?.error)
   }
   return response.json()
 }
@@ -42,6 +51,37 @@ export async function searchGmail(filters: SearchFilters, scope: string | null, 
   if (!['complete', 'no-match', 'capped', 'failed', 'partial'].includes(result?.status) ||
       !Array.isArray(result.mailboxes) || !Array.isArray(result.matches)) throw new Error('Invalid Gmail search response')
   return result
+}
+
+export async function saveGmailDraft(mailboxId: string, draft: DraftFields, signal: AbortSignal) {
+  const result = await gmailJson(`/mailboxes/${encodeURIComponent(mailboxId)}/drafts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+    signal,
+  })
+  const validId = (id: unknown) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id)
+  if (result?.operation !== 'draft' || result.mailboxId !== mailboxId || !validId(result.draftId) || !validId(result.messageId)) {
+    throw new Error('Invalid Gmail draft response')
+  }
+}
+
+export async function draftConsentUrl(mailboxId: string, signal: AbortSignal) {
+  const response = await fetch(`/api/mailboxes/${encodeURIComponent(mailboxId)}/upgrade?action=draft`, {
+    method: 'POST', cache: 'no-store', signal,
+  })
+  if (!response.ok) throw new GmailRequestError(response.status, null)
+  const { url } = await response.json()
+  return mailboxConsentUrl(url)
+}
+
+export function mailboxConsentUrl(url: unknown) {
+  if (typeof url !== 'string') throw new Error('Missing mailbox consent URL')
+  const destination = new URL(url)
+  if (destination.origin !== 'https://accounts.google.com' || destination.pathname !== '/o/oauth2/v2/auth') {
+    throw new Error('Unexpected mailbox consent destination')
+  }
+  return destination.href
 }
 
 export async function readDisplayHeaders(match: Match, signal: AbortSignal): Promise<DisplayHeaders> {

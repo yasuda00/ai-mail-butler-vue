@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
-import type { ConnectedMailbox } from '@/lib/gmail'
+import { mailboxConsentUrl, type ConnectedMailbox } from '@/lib/gmail'
 
 const emit = defineEmits<{ sessionExpired: []; mailboxesChanged: [ConnectedMailbox[]] }>()
 const scope = defineModel<string | null>('scope', { required: true })
@@ -57,11 +57,8 @@ async function connectMailbox() {
   connectFailed.value = false
   try {
     const { url } = await (await fetchMailbox('/api/mailboxes/connect', 'POST')).json()
-    const destination = new URL(url)
-    if (destination.origin !== 'https://accounts.google.com' || destination.pathname !== '/o/oauth2/v2/auth') {
-      throw new Error('Unexpected mailbox consent destination')
-    }
-    if (!lifetime.signal.aborted) window.location.assign(destination.href)
+    const destination = mailboxConsentUrl(url)
+    if (!lifetime.signal.aborted) window.location.assign(destination)
   } catch {
     connectFailed.value = true
     connecting.value = false
