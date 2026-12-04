@@ -2,8 +2,12 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import ConnectedMailboxes from '@/components/ConnectedMailboxes.vue'
+import MailSearch from '@/components/MailSearch.vue'
+import type { ConnectedMailbox } from '@/lib/gmail'
 
 const email = ref<string | null>(null)
+const mailboxScope = ref<string | null>(null)
+const mailboxes = ref<ConnectedMailbox[] | null>(null)
 const sessionCheck = ref<'pending' | 'failed' | 'complete'>('pending')
 const signInStatus = ref<'idle' | 'pending' | 'failed'>('idle')
 const signOutStatus = ref<'idle' | 'pending' | 'failed'>('idle')
@@ -14,6 +18,8 @@ let sessionRequest: AbortController | undefined
 function clearSession() {
   sessionRequest?.abort()
   email.value = null
+  mailboxScope.value = null
+  mailboxes.value = null
   sessionCheck.value = 'complete'
 }
 
@@ -105,7 +111,7 @@ onUnmounted(() => {
 
 <template>
   <main class="grid min-h-dvh place-items-center bg-background px-6 py-12 text-foreground">
-    <section class="w-full max-w-lg space-y-4" aria-labelledby="app-title">
+    <section class="w-full space-y-4" :class="email ? 'max-w-5xl' : 'max-w-lg'" aria-labelledby="app-title">
       <h1 id="app-title" class="text-4xl font-semibold tracking-tight">Mail Butler</h1>
       <p v-if="sessionCheck === 'pending'" role="status" class="text-muted-foreground">Checking your session…</p>
       <template v-else-if="sessionCheck === 'failed'">
@@ -117,15 +123,18 @@ onUnmounted(() => {
         <p role="alert">We couldn’t confirm sign-out. Try again to end your session.</p>
         <Button type="button" @click="signOut">Retry sign-out</Button>
       </template>
-      <div v-else-if="email" class="grid items-start gap-4 sm:grid-cols-2">
-        <ConnectedMailboxes :key="email" @session-expired="clearSession" />
-        <div class="space-y-4">
+      <div v-else-if="email" :key="email" class="space-y-4">
+        <div class="flex flex-wrap items-center gap-4">
           <dl>
             <dt class="text-sm font-medium text-muted-foreground">Sign-in Identity</dt>
             <dd class="wrap-anywhere">{{ email }}</dd>
           </dl>
           <p class="text-muted-foreground">Signing in does not grant access to Gmail.</p>
           <Button type="button" @click="signOut">Sign out</Button>
+        </div>
+        <div class="grid items-start gap-4 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
+          <ConnectedMailboxes v-model:scope="mailboxScope" @refreshed="mailboxes = $event" @session-expired="clearSession" />
+          <MailSearch :scope="mailboxScope" :mailboxes="mailboxes" @session-expired="clearSession" />
         </div>
       </div>
       <template v-else>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
+import type { ConnectedMailbox } from '@/lib/gmail'
 
-const emit = defineEmits<{ sessionExpired: [] }>()
-
-type ConnectedMailbox = { id: string; email: string }
+const emit = defineEmits<{ sessionExpired: []; refreshed: [ConnectedMailbox[]] }>()
+const scope = defineModel<string | null>('scope', { required: true })
 const mailboxes = ref<ConnectedMailbox[] | null>(null)
 const loading = ref(false)
 const listFailed = ref(false)
@@ -26,10 +26,14 @@ async function refreshMailboxes() {
   try {
     const result = await fetchMailboxJson('/api/mailboxes')
     if (!Array.isArray(result.mailboxes)) throw new Error('Missing mailbox list')
-    mailboxes.value = result.mailboxes.map(({ id, email }: Partial<ConnectedMailbox>) => {
+    const refreshed: ConnectedMailbox[] = result.mailboxes.map(({ id, email }: Partial<ConnectedMailbox>) => {
       if (typeof id !== 'string' || typeof email !== 'string') throw new Error('Invalid mailbox')
       return { id, email }
     })
+    if (lifetime.signal.aborted) return
+    mailboxes.value = refreshed
+    if (scope.value !== null && !refreshed.some(({ id }) => id === scope.value)) scope.value = null
+    emit('refreshed', refreshed)
   } catch {
     listFailed.value = true
   } finally {
@@ -73,15 +77,27 @@ onUnmounted(() => {
     <h2 id="mailbox-heading" class="text-lg font-semibold">Connected Mailboxes</h2>
     <p v-if="loading" role="status" class="text-sm text-muted-foreground">Loading mailboxes…</p>
     <p v-if="listFailed" role="alert" class="text-sm">Could not load Connected Mailboxes. Try refreshing.</p>
-    <ul v-if="mailboxes?.length" class="space-y-1">
-      <li v-for="mailbox in mailboxes" :key="mailbox.id" class="wrap-anywhere">{{ mailbox.email }}</li>
-    </ul>
-    <p v-else-if="mailboxes && !loading && !listFailed" class="text-sm text-muted-foreground">No Connected Mailboxes</p>
+    <fieldset class="space-y-1">
+      <legend class="text-sm font-medium">Search scope</legend>
+      <label class="flex items-baseline gap-2">
+        <input v-model="scope" type="radio" name="mailbox-scope" :value="null" />
+        All mailboxes
+      </label>
+      <ul v-if="mailboxes?.length" class="space-y-1">
+        <li v-for="mailbox in mailboxes" :key="mailbox.id">
+          <label class="flex items-baseline gap-2 wrap-anywhere">
+            <input v-model="scope" type="radio" name="mailbox-scope" :value="mailbox.id" />
+            {{ mailbox.email }}
+          </label>
+        </li>
+      </ul>
+      <p v-else-if="mailboxes && !loading && !listFailed" class="text-sm text-muted-foreground">No Connected Mailboxes</p>
+    </fieldset>
     <p class="text-sm text-muted-foreground">
       Choose the Gmail mailbox for your Sign-in Identity or a different Gmail mailbox in Google. Each new connection requests read-only Gmail access.
     </p>
     <p id="mailbox-return" class="text-sm text-muted-foreground">
-      When you see the backend’s JSON result, use your browser’s Back button to return here, then select Refresh mailboxes. This also works if you cancel consent.
+      When you see the backend’s JSON result, use your browser’s Back button to return here, then select Refresh mailboxes. This also works if you cancel consent. If you were reconnecting a mailbox, rerun Search to verify recovery.
     </p>
     <p v-if="connectFailed" role="alert" class="text-sm">Could not start mailbox consent. Try again.</p>
     <div class="flex flex-wrap gap-2">
